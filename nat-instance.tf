@@ -37,7 +37,10 @@ module "ec2_nat_instance" {
   user_data = <<END
 #!/bin/bash
 set -euo pipefail
+# Temporary swap: dnf runs out of memory on t3.nano (0.5 GB).
+fallocate -l 512M /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 dnf install -y iptables-services
+swapoff /swapfile && rm -f /swapfile
 echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/90-nat.conf
 sysctl --system
 IFACE=$(ip route show default | awk '{print $5; exit}')
