@@ -8,7 +8,7 @@ data "aws_ami" "amazon_linux_nat_instance" {
 
   filter {
     name   = "name"
-    values = ["amzn2-ami-hvm-*-x86_64-ebs"]
+    values = ["al2023-ami-2023.*-kernel-*-x86_64"]
   }
 
   filter {
@@ -16,7 +16,7 @@ data "aws_ami" "amazon_linux_nat_instance" {
     values = ["hvm"]
   }
 
-  owners = ["amazon"] # Canonical
+  owners = ["amazon"]
 }
 
 module "ec2_nat_instance" {
@@ -33,15 +33,18 @@ module "ec2_nat_instance" {
   key_name                = var.nat_instance_key_name
   disable_api_termination = false
 
+  # Turns the instance into a NAT. Finds the network card name (ens5 on AL2023) instead of assuming eth0.
   user_data = <<END
 #!/bin/bash
-sudo echo "net.ipv4.ip_forward=1" > /etc/sysctl.conf
-sudo sysctl -p
-sudo /sbin/iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
-sudo yum install -y iptables-services
-sudo service iptables save
-sudo chkconfig iptables on
-sudo service iptables start
+set -euo pipefail
+dnf install -y iptables-services
+echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/90-nat.conf
+sysctl --system
+IFACE=$(ip route show default | awk '{print $5; exit}')
+iptables -t nat -A POSTROUTING -o "$IFACE" -j MASQUERADE
+iptables -F FORWARD
+iptables-save > /etc/sysconfig/iptables
+systemctl enable --now iptables
 END
 
   iam_instance_profile = try(var.nat_instance_iam_instance_profile, null)
